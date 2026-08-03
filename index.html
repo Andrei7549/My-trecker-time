@@ -1,0 +1,615 @@
+<!DOCTYPE html>
+<html lang="ru" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Time & Productivity Tracker</title>
+  
+  <!-- Подключение стилей Tailwind CSS для красивого тёмного интерфейса -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Иконки Lucide -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <!-- Подключение Firebase SDK (Совместимый режим для удобного использования в 1 файле) -->
+  <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            darkBg: '#0b0f19',
+            cardBg: '#151c2c',
+            borderDark: '#222f47'
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    /* Плавные переходы для всех элементов */
+    * {
+      transition: background-color 0.25s ease, border-color 0.25s ease, transform 0.2s ease, opacity 0.25s ease;
+    }
+    body {
+      background-color: #0b0f19;
+      color: #f1f5f9;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    }
+    .custom-scrollbar::-webkit-scrollbar {
+      height: 8px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-track {
+      background: #151c2c;
+      border-radius: 4px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb {
+      background: #334155;
+      border-radius: 4px;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col justify-between selection:bg-indigo-500 selection:text-white">
+
+  <!-- ========================================== -->
+  <!-- 1. ЭКРАН АВТОРИЗАЦИИ / РЕГИСТРАЦИИ        -->
+  <!-- ========================================== -->
+  <div id="auth-screen" class="fixed inset-0 z-50 flex items-center justify-center bg-darkBg/95 backdrop-blur-md p-4">
+    <div class="w-full max-w-md bg-cardBg border border-borderDark rounded-2xl p-8 shadow-2xl relative overflow-hidden">
+      <!-- Декоративное свечение -->
+      <div class="absolute -top-20 -right-20 w-40 h-40 bg-indigo-500/20 rounded-full blur-3xl pointer-events-none"></div>
+
+      <div class="text-center mb-8">
+        <div class="inline-flex p-3 bg-indigo-600/20 text-indigo-400 rounded-xl mb-3">
+          <i data-lucide="clock" class="w-8 h-8"></i>
+        </div>
+        <h1 class="text-2xl font-bold text-white mb-1">TimeTracker</h1>
+        <p class="text-slate-400 text-sm">Войдите в свой личный аккаунт</p>
+      </div>
+
+      <!-- Вкладки Переключения (Вход / Регистрация) -->
+      <div class="flex bg-slate-900/60 p-1 rounded-xl mb-6 border border-slate-800">
+        <button id="tab-login-btn" onclick="switchAuthTab('login')" class="flex-1 py-2 text-sm font-medium rounded-lg bg-indigo-600 text-white shadow-sm">Вход</button>
+        <button id="tab-register-btn" onclick="switchAuthTab('register')" class="flex-1 py-2 text-sm font-medium rounded-lg text-slate-400 hover:text-white">Регистрация</button>
+      </div>
+
+      <!-- Сообщение об ошибке -->
+      <div id="auth-error" class="hidden mb-4 p-3 bg-red-500/10 border border-red-500/30 rounded-xl text-red-400 text-xs text-center"></div>
+
+      <!-- Форма ввода -->
+      <form id="auth-form" onsubmit="handleAuth(event)" class="space-y-4">
+        <div>
+          <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Email</label>
+          <div class="relative">
+            <i data-lucide="mail" class="w-5 h-5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500"></i>
+            <input type="email" id="auth-email" required placeholder="user@example.com" class="w-full bg-slate-900/80 border border-borderDark rounded-xl py-3 pl-10 pr-4 text-sm text-white focus:outline-none focus:border-indigo-500">
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Пароль</label>
+          <div class="relative">
+            <i data-lucide="lock" class="w-5 h-5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500"></i>
+            <input type="password" id="auth-password" required placeholder="••••••••" class="w-full bg-slate-900/80 border border-borderDark rounded-xl py-3 pl-10 pr-4 text-sm text-white focus:outline-none focus:border-indigo-500">
+          </div>
+        </div>
+
+        <button type="submit" id="auth-submit-btn" class="w-full py-3 bg-indigo-600 hover:bg-indigo-500 text-white font-medium rounded-xl shadow-lg shadow-indigo-600/25 active:scale-[0.98] mt-2">
+          Войти
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ========================================== -->
+  <!-- 2. ОСНОВНОЙ ИНТЕРФЕЙС ПРИЛОЖЕНИЯ           -->
+  <!-- ========================================== -->
+  <div id="app-screen" class="hidden min-h-screen flex flex-col">
+    <!-- Шапка (Header) -->
+    <header class="border-b border-borderDark bg-cardBg/50 backdrop-blur-md sticky top-0 z-40">
+      <div class="max-w-6xl mx-auto px-4 py-4 flex justify-between items-center">
+        <div class="flex items-center gap-3">
+          <div class="p-2 bg-indigo-600/20 text-indigo-400 rounded-lg">
+            <i data-lucide="activity" class="w-5 h-5"></i>
+          </div>
+          <span class="font-bold text-lg tracking-wide">TimeTracker</span>
+        </div>
+
+        <div class="flex items-center gap-3">
+          <!-- Кнопка перехода в Сравнение дней -->
+          <button onclick="toggleView('analytics')" id="nav-analytics-btn" class="flex items-center gap-2 px-4 py-2 bg-indigo-600/10 hover:bg-indigo-600/20 text-indigo-400 border border-indigo-500/30 rounded-xl text-sm font-medium">
+            <i data-lucide="bar-chart-2" class="w-4 h-4"></i>
+            <span>Сравнение дней</span>
+          </button>
+
+          <!-- Выход из аккаунта -->
+          <button onclick="logout()" title="Выйти" class="p-2 bg-slate-800/80 hover:bg-red-500/20 hover:text-red-400 text-slate-400 border border-slate-700 rounded-xl">
+            <i data-lucide="log-out" class="w-5 h-5"></i>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="max-w-6xl mx-auto px-4 py-8 flex-1 w-full">
+      
+      <!-- VIEW 1: ГЛАВНЫЙ ЭКРАН (Счётчики) -->
+      <section id="view-dashboard" class="space-y-8">
+        
+        <!-- Верхняя карточка с датой -->
+        <div class="flex flex-col md:flex-row justify-between md:items-center bg-cardBg border border-borderDark p-6 rounded-2xl gap-4">
+          <div>
+            <div class="text-xs text-indigo-400 font-semibold tracking-wider uppercase mb-1">Сегодняшний трекинг</div>
+            <h2 id="current-date-str" class="text-2xl font-bold text-white">...</h2>
+          </div>
+          <div id="status-indicator" class="inline-flex items-center gap-2 text-xs text-emerald-400 bg-emerald-500/10 px-3 py-1.5 rounded-full border border-emerald-500/20 w-fit">
+            <i data-lucide="check-circle" class="w-4 h-4"></i>
+            <span>Синхронизировано с базой</span>
+          </div>
+        </div>
+
+        <!-- 2 Счётчика: Кодинг и ТикТок -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+          
+          <!-- Карточка Программирование -->
+          <div class="bg-cardBg border border-borderDark rounded-2xl p-6 relative overflow-hidden group hover:border-indigo-500/40">
+            <div class="flex justify-between items-start mb-6">
+              <div class="flex items-center gap-3">
+                <div class="p-3 bg-blue-500/10 text-blue-400 rounded-xl">
+                  <i data-lucide="code-2" class="w-6 h-6"></i>
+                </div>
+                <div>
+                  <h3 class="font-bold text-lg text-white">Программирование</h3>
+                  <p class="text-xs text-slate-400">Время в разработке</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="text-4xl font-extrabold text-blue-400 mb-6 tracking-tight" id="coding-time-display">
+              0 ч 0 мин
+            </div>
+
+            <div class="grid grid-cols-3 gap-2">
+              <button onclick="addTime('coding', 15)" class="py-2.5 bg-slate-900 hover:bg-blue-600/20 hover:text-blue-400 border border-slate-800 rounded-xl text-xs font-semibold text-slate-300">
+                +15 мин
+              </button>
+              <button onclick="addTime('coding', 30)" class="py-2.5 bg-slate-900 hover:bg-blue-600/20 hover:text-blue-400 border border-slate-800 rounded-xl text-xs font-semibold text-slate-300">
+                +30 мин
+              </button>
+              <button onclick="addTime('coding', 60)" class="py-2.5 bg-slate-900 hover:bg-blue-600/20 hover:text-blue-400 border border-slate-800 rounded-xl text-xs font-semibold text-slate-300">
+                +1 час
+              </button>
+            </div>
+          </div>
+
+          <!-- Карточка TikTok -->
+          <div class="bg-cardBg border border-borderDark rounded-2xl p-6 relative overflow-hidden group hover:border-pink-500/40">
+            <div class="flex justify-between items-start mb-6">
+              <div class="flex items-center gap-3">
+                <div class="p-3 bg-pink-500/10 text-pink-400 rounded-xl">
+                  <i data-lucide="video" class="w-6 h-6"></i>
+                </div>
+                <div>
+                  <h3 class="font-bold text-lg text-white">TikTok</h3>
+                  <p class="text-xs text-slate-400">Потрачено времени</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="text-4xl font-extrabold text-pink-400 mb-6 tracking-tight" id="tiktok-time-display">
+              0 ч 0 мин
+            </div>
+
+            <div class="grid grid-cols-3 gap-2">
+              <button onclick="addTime('tiktok', 15)" class="py-2.5 bg-slate-900 hover:bg-pink-600/20 hover:text-pink-400 border border-slate-800 rounded-xl text-xs font-semibold text-slate-300">
+                +15 мин
+              </button>
+              <button onclick="addTime('tiktok', 30)" class="py-2.5 bg-slate-900 hover:bg-pink-600/20 hover:text-pink-400 border border-slate-800 rounded-xl text-xs font-semibold text-slate-300">
+                +30 мин
+              </button>
+              <button onclick="addTime('tiktok', 60)" class="py-2.5 bg-slate-900 hover:bg-pink-600/20 hover:text-pink-400 border border-slate-800 rounded-xl text-xs font-semibold text-slate-300">
+                +1 час
+              </button>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- Оценка полезности дня -->
+        <div class="bg-cardBg border border-borderDark p-6 rounded-2xl flex flex-col md:flex-row items-center justify-between gap-6">
+          <div>
+            <h3 class="font-bold text-lg text-white mb-1">Оценка дня</h3>
+            <p class="text-sm text-slate-400">Считаешь ли ты сегодняшний день полезным?</p>
+          </div>
+
+          <div class="flex gap-4 w-full md:w-auto">
+            <button id="btn-useful-yes" onclick="setProductiveStatus(true)" class="flex-1 md:flex-initial px-6 py-3 rounded-xl border border-slate-700 bg-slate-900 hover:border-emerald-500 text-slate-300 flex items-center justify-center gap-2 font-semibold text-sm">
+              <i data-lucide="thumbs-up" class="w-4 h-4"></i> Да
+            </button>
+            <button id="btn-useful-no" onclick="setProductiveStatus(false)" class="flex-1 md:flex-initial px-6 py-3 rounded-xl border border-slate-700 bg-slate-900 hover:border-red-500 text-slate-300 flex items-center justify-center gap-2 font-semibold text-sm">
+              <i data-lucide="thumbs-down" class="w-4 h-4"></i> Нет
+            </button>
+          </div>
+        </div>
+
+      </section>
+
+      <!-- VIEW 2: ЭКРАН СРАВНЕНИЯ ДНЕЙ И СТАТИСТИКИ -->
+      <section id="view-analytics" class="hidden space-y-8">
+        
+        <div class="flex items-center justify-between">
+          <div>
+            <h2 class="text-2xl font-bold text-white">Сравнение дней</h2>
+            <p class="text-sm text-slate-400">Аналитика вашей продуктивности по дням</p>
+          </div>
+          <button onclick="toggleView('dashboard')" class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-sm font-medium flex items-center gap-2">
+            <i data-lucide="arrow-left" class="w-4 h-4"></i> Назад к таймеру
+          </button>
+        </div>
+
+        <!-- Аналитическая сводка / сравнение -->
+        <div class="bg-gradient-to-r from-indigo-900/30 to-purple-900/30 border border-indigo-500/30 p-6 rounded-2xl">
+          <div class="flex items-start gap-4">
+            <div class="p-3 bg-indigo-500/20 text-indigo-400 rounded-xl">
+              <i data-lucide="trending-up" class="w-6 h-6"></i>
+            </div>
+            <div>
+              <h4 class="font-bold text-white text-base mb-1">Сравнение с прошлыми днями</h4>
+              <p id="comparison-insight" class="text-sm text-slate-300 leading-relaxed">
+                Загрузка данных для аналитики...
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Горизонтальная лента 3 последних дней -->
+        <div>
+          <h3 class="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-4">История последних дней</h3>
+          <div id="days-container" class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <!-- Сюда динамически загрузятся 3 прямоугольных карточки прошлых дней -->
+            <div class="text-slate-500 text-sm py-8 text-center col-span-3">Загрузка карточек...</div>
+          </div>
+        </div>
+
+      </section>
+
+    </main>
+  </div>
+
+  <!-- ========================================== -->
+  <!-- 3. СКРИПТЫ И ЛОГИКА FIREBASE               -->
+  <!-- ========================================== -->
+  <script>
+    // ------------------------------------------------------------------
+    // ВСТАВЬТЕ ВАШИ КЛЮЧИ FIREBASE НИЖЕ ⬇️
+    // (Получить в Firebase Console -> Project Settings -> General)
+    // ------------------------------------------------------------------
+    const firebaseConfig = {
+        apiKey: "AIzaSyCWBNTG_BOfAxts_2yELOsBK_3ISJt6dRU",
+        authDomain: "my-time-tracker-4198c.firebaseapp.com",
+        projectId: "my-time-tracker-4198c",
+        storageBucket: "my-time-tracker-4198c.firebasestorage.app",
+        messagingSenderId: "853559269344",
+        appId: "1:853559269344:web:8bb7cf507c8395aa953d85"
+    };
+    // ------------------------------------------------------------------
+
+    // Инициализация Firebase
+    if (!firebase.apps.length) {
+      firebase.initializeApp(firebaseConfig);
+    }
+    const auth = firebase.auth();
+    const db = firebase.firestore();
+
+    // Состояние приложения
+    let currentUser = null;
+    let authMode = 'login'; // 'login' или 'register'
+    let todayData = {
+      codingMinutes: 0,
+      tiktokMinutes: 0,
+      isUseful: null
+    };
+
+    // Получаем текущую дату в формате YYYY-MM-DD
+    function getTodayKey() {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+
+    // Форматирование даты на русском
+    function getFormattedDate(dateStr = null) {
+      const d = dateStr ? new Date(dateStr) : new Date();
+      return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
+    }
+
+    // Инициализация иконок
+    document.addEventListener("DOMContentLoaded", () => {
+      lucide.createIcons();
+      document.getElementById('current-date-str').innerText = getFormattedDate();
+    });
+
+    // === 1. АВТОРИЗАЦИЯ И РЕГИСТРАЦИЯ ===
+    
+    // Переключение вкладок Вход / Регистрация
+    function switchAuthTab(mode) {
+      authMode = mode;
+      const loginBtn = document.getElementById('tab-login-btn');
+      const regBtn = document.getElementById('tab-register-btn');
+      const submitBtn = document.getElementById('auth-submit-btn');
+
+      if (mode === 'login') {
+        loginBtn.className = "flex-1 py-2 text-sm font-medium rounded-lg bg-indigo-600 text-white shadow-sm";
+        regBtn.className = "flex-1 py-2 text-sm font-medium rounded-lg text-slate-400 hover:text-white";
+        submitBtn.innerText = "Войти";
+      } else {
+        regBtn.className = "flex-1 py-2 text-sm font-medium rounded-lg bg-indigo-600 text-white shadow-sm";
+        loginBtn.className = "flex-1 py-2 text-sm font-medium rounded-lg text-slate-400 hover:text-white";
+        submitBtn.innerText = "Создать аккаунт";
+      }
+    }
+
+    // Обработка входа/регистрации
+    async function handleAuth(e) {
+      e.preventDefault();
+      const email = document.getElementById('auth-email').value;
+      const password = document.getElementById('auth-password').value;
+      const errorDiv = document.getElementById('auth-error');
+
+      errorDiv.classList.add('hidden');
+      errorDiv.innerText = '';
+
+      try {
+        if (authMode === 'login') {
+          await auth.signInWithEmailAndPassword(email, password);
+        } else {
+          await auth.createUserWithEmailAndPassword(email, password);
+        }
+      } catch (err) {
+        errorDiv.classList.remove('hidden');
+        if(err.code === 'auth/invalid-credential' || err.code === 'auth/wrong-password') {
+          errorDiv.innerText = 'Неверный логин или пароль';
+        } else if(err.code === 'auth/email-already-in-use') {
+          errorDiv.innerText = 'Пользователь с таким Email уже зарегистрирован';
+        } else if(err.code === 'auth/weak-password') {
+          errorDiv.innerText = 'Пароль должен быть не менее 6 символов';
+        } else {
+          errorDiv.innerText = err.message;
+        }
+      }
+    }
+
+    // Выход из профиля
+    function logout() {
+      auth.signOut();
+    }
+
+    // Слушатель состояния входа (автоматически определяет залогинен ли пользователь)
+    auth.onAuthStateChanged((user) => {
+      const authScreen = document.getElementById('auth-screen');
+      const appScreen = document.getElementById('app-screen');
+
+      if (user) {
+        currentUser = user;
+        authScreen.classList.add('hidden');
+        appScreen.classList.remove('hidden');
+        // Загрузка данных вошедшего пользователя
+        loadTodayData();
+      } else {
+        currentUser = null;
+        authScreen.classList.remove('hidden');
+        appScreen.classList.add('hidden');
+      }
+    });
+
+    // === 2. РАБОТА С ДАННЫМИ СЕГОДНЯШНЕГО ДНЯ ===
+
+    // Загрузка сегодняшних данных из Firestore для ТЕКУЩЕГО UID
+    async function loadTodayData() {
+      if (!currentUser) return;
+      const todayKey = getTodayKey();
+
+      try {
+        const docRef = db.collection('users').doc(currentUser.uid).collection('days').doc(todayKey);
+        const doc = await docRef.get();
+
+        if (doc.exists) {
+          todayData = doc.data();
+        } else {
+          // Инициализируем пустой день
+          todayData = { codingMinutes: 0, tiktokMinutes: 0, isUseful: null };
+        }
+        updateUI();
+      } catch (e) {
+        console.error("Ошибка загрузки данных:", e);
+      }
+    }
+
+    // Сохранение данных текущего дня в Firestore
+    async function saveTodayData() {
+      if (!currentUser) return;
+      const todayKey = getTodayKey();
+      
+      const indicator = document.getElementById('status-indicator');
+      indicator.innerHTML = `<i data-lucide="loader" class="w-4 h-4 animate-spin"></i><span>Сохранение...</span>`;
+      lucide.createIcons();
+
+      try {
+        await db.collection('users').doc(currentUser.uid).collection('days').doc(todayKey).set({
+          ...todayData,
+          updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+        });
+        
+        indicator.className = "inline-flex items-center gap-2 text-xs text-emerald-400 bg-emerald-500/10 px-3 py-1.5 rounded-full border border-emerald-500/20 w-fit";
+        indicator.innerHTML = `<i data-lucide="check-circle" class="w-4 h-4"></i><span>Сохранено в облако</span>`;
+        lucide.createIcons();
+      } catch (e) {
+        indicator.className = "inline-flex items-center gap-2 text-xs text-red-400 bg-red-500/10 px-3 py-1.5 rounded-full border border-red-500/20 w-fit";
+        indicator.innerHTML = `<i data-lucide="alert-circle" class="w-4 h-4"></i><span>Ошибка сохранения</span>`;
+        lucide.createIcons();
+      }
+    }
+
+    // Добавление времени к счётчикам
+    function addTime(type, minutes) {
+      if (type === 'coding') {
+        todayData.codingMinutes += minutes;
+      } else if (type === 'tiktok') {
+        todayData.tiktokMinutes += minutes;
+      }
+      updateUI();
+      saveTodayData();
+    }
+
+    // Установка полезности дня
+    function setProductiveStatus(status) {
+      todayData.isUseful = status;
+      updateUI();
+      saveTodayData();
+    }
+
+    // Форматирование минут в "X ч Y мин"
+    function formatTime(totalMinutes) {
+      const h = Math.floor(totalMinutes / 60);
+      const m = totalMinutes % 60;
+      if (h === 0) return `${m} мин`;
+      return `${h} ч ${m} мин`;
+    }
+
+    // Обновление отображения главных элементов
+    function updateUI() {
+      document.getElementById('coding-time-display').innerText = formatTime(todayData.codingMinutes || 0);
+      document.getElementById('tiktok-time-display').innerText = formatTime(todayData.tiktokMinutes || 0);
+
+      const yesBtn = document.getElementById('btn-useful-yes');
+      const noBtn = document.getElementById('btn-useful-no');
+
+      // Сброс стилей кнопок
+      yesBtn.className = "flex-1 md:flex-initial px-6 py-3 rounded-xl border border-slate-700 bg-slate-900 text-slate-300 flex items-center justify-center gap-2 font-semibold text-sm hover:border-emerald-500";
+      noBtn.className = "flex-1 md:flex-initial px-6 py-3 rounded-xl border border-slate-700 bg-slate-900 text-slate-300 flex items-center justify-center gap-2 font-semibold text-sm hover:border-red-500";
+
+      // Подсветка активной оценки
+      if (todayData.isUseful === true) {
+        yesBtn.className = "flex-1 md:flex-initial px-6 py-3 rounded-xl border-2 border-emerald-500 bg-emerald-500/20 text-emerald-400 flex items-center justify-center gap-2 font-semibold text-sm shadow-lg shadow-emerald-500/10";
+      } else if (todayData.isUseful === false) {
+        noBtn.className = "flex-1 md:flex-initial px-6 py-3 rounded-xl border-2 border-red-500 bg-red-500/20 text-red-400 flex items-center justify-center gap-2 font-semibold text-sm shadow-lg shadow-red-500/10";
+      }
+    }
+
+    // === 3. ЭКРАН СРАВНЕНИЯ ДНЕЙ (АНАЛИТИКА) ===
+
+    function toggleView(viewName) {
+      const dash = document.getElementById('view-dashboard');
+      const analytics = document.getElementById('view-analytics');
+
+      if (viewName === 'analytics') {
+        dash.classList.add('hidden');
+        analytics.classList.remove('hidden');
+        loadAnalyticsData();
+      } else {
+        analytics.classList.add('hidden');
+        dash.classList.remove('hidden');
+      }
+    }
+
+    // Загрузка статистики прошлых дней
+    async function loadAnalyticsData() {
+      if (!currentUser) return;
+
+      const container = document.getElementById('days-container');
+      const insightEl = document.getElementById('comparison-insight');
+      container.innerHTML = `<div class="text-slate-500 text-sm py-8 text-center col-span-3">Загрузка данных...</div>`;
+
+      try {
+        const snapshot = await db.collection('users').doc(currentUser.uid).collection('days')
+          .orderBy(firebase.firestore.FieldPath.documentId(), 'desc')
+          .limit(4) // Берем текущий и 3 прошлых дня
+          .get();
+
+        const daysList = [];
+        snapshot.forEach(doc => {
+          daysList.push({ id: doc.id, ...doc.data() });
+        });
+
+        if (daysList.length === 0) {
+          container.innerHTML = `<div class="text-slate-400 text-sm py-8 text-center col-span-3">История пока пуста. Заполните счётчики сегодня!</div>`;
+          insightEl.innerText = "Недостаточно данных для сравнения. Проведите еще пару дней с трекером!";
+          return;
+        }
+
+        // Вычисляем сравнение сегодня с предыдущими днями
+        const todayDoc = daysList.find(d => d.id === getTodayKey());
+        const pastDays = daysList.filter(d => d.id !== getTodayKey());
+
+        if (todayDoc && pastDays.length > 0) {
+          const prevDay = pastDays[0];
+          const codeDiff = (todayDoc.codingMinutes || 0) - (prevDay.codingMinutes || 0);
+          const ttDiff = (todayDoc.tiktokMinutes || 0) - (prevDay.tiktokMinutes || 0);
+
+          let insightText = `Сегодня вы программировали на <b>${Math.abs(codeDiff)} мин ${codeDiff >= 0 ? 'больше' : 'меньше'}</b>, чем в прошлый раз (${prevDay.id}). `;
+          if (ttDiff <= 0) {
+            insightText += `Отлично! Время в TikTok уменьшилось на <b>${Math.abs(ttDiff)} мин</b>.`;
+          } else {
+            insightText += `Время в TikTok увеличилось на <b>${ttDiff} мин</b>.`;
+          }
+          insightEl.innerHTML = insightText;
+        } else {
+          insightEl.innerText = "Вы отлично начали! Продолжайте вести учет каждый день, чтобы видеть динамику.";
+        }
+
+        // Отображение 3 прошлых дней в прямоугольных карточках
+        const displayDays = pastDays.slice(0, 3);
+        
+        if (displayDays.length === 0) {
+          container.innerHTML = `<div class="text-slate-400 text-sm py-8 text-center col-span-3">Прошлых дней пока нет. Зайдите завтра, чтобы увидеть сравнение!</div>`;
+          return;
+        }
+
+        container.innerHTML = '';
+        displayDays.forEach(day => {
+          // Зеленый бордер если полезный (true), красный если нет (false), серый если не указано
+          let borderColor = 'border-slate-800';
+          let statusBadge = `<span class="text-xs text-slate-500">Не указано</span>`;
+
+          if (day.isUseful === true) {
+            borderColor = 'border-2 border-emerald-500';
+            statusBadge = `<span class="text-xs text-emerald-400 bg-emerald-500/10 px-2.5 py-1 rounded-full border border-emerald-500/30">Полезный</span>`;
+          } else if (day.isUseful === false) {
+            borderColor = 'border-2 border-red-500';
+            statusBadge = `<span class="text-xs text-red-400 bg-red-500/10 px-2.5 py-1 rounded-full border border-red-500/30">Не полезный</span>`;
+          }
+
+          const card = document.createElement('div');
+          card.className = `bg-cardBg ${borderColor} rounded-2xl p-5 flex flex-col justify-between space-y-4 shadow-lg`;
+          card.innerHTML = `
+            <div class="flex justify-between items-center border-b border-slate-800/80 pb-3">
+              <span class="font-extrabold text-white text-base tracking-wide">${day.id}</span>
+              ${statusBadge}
+            </div>
+
+            <div class="space-y-3">
+              <div class="flex justify-between items-center text-sm">
+                <span class="text-slate-400 flex items-center gap-2"><i data-lucide="code-2" class="w-4 h-4 text-blue-400"></i> Кодинг:</span>
+                <span class="font-bold text-white">${formatTime(day.codingMinutes || 0)}</span>
+              </div>
+              <div class="flex justify-between items-center text-sm">
+                <span class="text-slate-400 flex items-center gap-2"><i data-lucide="video" class="w-4 h-4 text-pink-400"></i> TikTok:</span>
+                <span class="font-bold text-white">${formatTime(day.tiktokMinutes || 0)}</span>
+              </div>
+            </div>
+          `;
+          container.appendChild(card);
+        });
+
+        lucide.createIcons();
+
+      } catch (e) {
+        console.error("Ошибка аналитики:", e);
+        container.innerHTML = `<div class="text-red-400 text-sm py-8 text-center col-span-3">Ошибка загрузки истории</div>`;
+      }
+    }
+  </script>
+</body>
+</html>
